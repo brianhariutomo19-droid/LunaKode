@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Memasang Ubuntu dan code-server, lalu menjalankannya di 127.0.0.1. */
@@ -274,8 +273,6 @@ public class ServerService extends Service {
         prefs.edit().putInt("port", port).apply();
 
         installRunner(prefs);
-        nameAndroidGroups();
-        addRunKey();
         status = "Menyalakan editor...";
         // Kata sandi mencegah aplikasi lain di HP memakai server ini.
         ProcessBuilder pb = proot(guest("/opt/code-server/bin/code-server",
@@ -318,51 +315,6 @@ public class ServerService extends Service {
                 write(file, settings.toString(2));
             }
             prefs.edit().putBoolean("runner", true).apply();
-        } catch (Exception ignored) {
-            // File berisi komentar: jangan diubah.
-        }
-    }
-
-    /** Beri nama pada grup Android agar Ubuntu tidak mengeluh "cannot find name". */
-    private void nameAndroidGroups() throws IOException {
-        File file = new File(rootfs, "etc/group");
-        if (!file.exists()) return;
-        String groups = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        StringBuilder added = new StringBuilder();
-        for (String line : Files.readAllLines(new File("/proc/self/status").toPath())) {
-            if (!line.startsWith("Groups:")) continue;
-            for (String id : line.substring(7).trim().split("\\s+")) {
-                if (!id.isEmpty() && !groups.contains(":x:" + id + ":")) {
-                    added.append("aid_").append(id).append(":x:").append(id).append(":\n");
-                }
-            }
-        }
-        if (added.length() > 0) {
-            if (!groups.endsWith("\n")) groups += "\n";
-            Files.write(file.toPath(), (groups + added).getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
-    /** Ctrl+Alt+R: simpan file, buka terminal, lalu jalankan dengan perintah "run". */
-    private void addRunKey() {
-        File file = new File(rootfs, "root/.local/share/code-server/User/keybindings.json");
-        try {
-            String text = file.exists()
-                    ? new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
-                    : "";
-            if (text.contains("ctrl+alt+r")) return;
-            JSONArray keys = text.trim().isEmpty() ? new JSONArray() : new JSONArray(text);
-            JSONArray commands = new JSONArray()
-                    .put("workbench.action.files.save")
-                    .put("workbench.action.terminal.focus")
-                    .put(new JSONObject()
-                            .put("command", "workbench.action.terminal.sendSequence")
-                            .put("args", new JSONObject().put("text", "run '${file}'\r")));
-            keys.put(new JSONObject()
-                    .put("key", "ctrl+alt+r")
-                    .put("command", "runCommands")
-                    .put("args", new JSONObject().put("commands", commands)));
-            write(file, keys.toString(2));
         } catch (Exception ignored) {
             // File berisi komentar: jangan diubah.
         }

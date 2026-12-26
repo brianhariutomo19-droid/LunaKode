@@ -79,24 +79,6 @@
     return el ? cursorFor(el) : 'default';
   };
 
-  // Letak area terminal dan tombol di judul panel, sebagai pecahan ukuran layar.
-  window.__lcodeLayout = function () {
-    var w = window.innerWidth;
-    var h = window.innerHeight;
-    function box(el) {
-      if (!el || !el.offsetHeight || !el.offsetWidth) return null;
-      var r = el.getBoundingClientRect();
-      return [r.left / w, r.top / h, r.width / w, r.height / h];
-    }
-    var panel = document.querySelector('.part.panel');
-    var xterm = panel && panel.querySelector('.xterm');
-    if (!xterm || !xterm.offsetHeight) return { terminal: null, actions: null };
-    return {
-      terminal: box(panel.querySelector(':scope > .content')),
-      actions: box(panel.querySelector('.title .title-actions'))
-    };
-  };
-
   // Clipboard: WebView tidak mengizinkan halaman membaca clipboard, jadi lewat Android.
   var clip = navigator.clipboard;
   if (clip) {
