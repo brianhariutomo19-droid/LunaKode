@@ -1,4 +1,4 @@
-# Vcode
+# Lcode
 
 Editor kode open source untuk Android (arm64), berbasis
 [code-server](https://github.com/coder/code-server) (Code - OSS).
@@ -24,4 +24,4 @@ Versi 0.1, percobaan awal. Masih dalam pengujian di perangkat.
 - code-server (MIT): https://github.com/coder/code-server
 - Ubuntu Base: https://ubuntu.com
 
-Kode Vcode sendiri berlisensi MIT.
+Kode Lcode sendiri berlisensi MIT.

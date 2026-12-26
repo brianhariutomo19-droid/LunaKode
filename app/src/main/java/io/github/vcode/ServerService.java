@@ -67,7 +67,7 @@ public class ServerService extends Service {
     private Notification notification() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(
-                "server", "Server Vcode", NotificationManager.IMPORTANCE_LOW));
+                "server", "Server Lcode", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
@@ -75,7 +75,7 @@ public class ServerService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "server")
                 .setSmallIcon(R.drawable.icon)
-                .setContentTitle("Vcode berjalan")
+                .setContentTitle("Lcode berjalan")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Matikan", stop).build())
                 .build();
