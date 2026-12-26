@@ -2,14 +2,21 @@ package io.github.vcode;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
@@ -24,14 +31,20 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Scanner;
+import java.util.UUID;
 
 public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private CursorWebView web;
     private TextView status;
     private boolean loaded;
+    /** Hanya skrip di halaman utama yang tahu token ini, jadi iframe tidak bisa membaca clipboard. */
+    private final String token = UUID.randomUUID().toString();
+    private String script = "";
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -48,6 +61,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        applyOrientation();
+        try (InputStream in = getAssets().open("bridge.js")) {
+            script = new Scanner(in, "UTF-8").useDelimiter("\\A").next()
+                    .replace("__TOKEN__", token);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
         FrameLayout root = new FrameLayout(this);
 
         web = new CursorWebView(this);
@@ -56,16 +76,11 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        web.addJavascriptInterface(new Object() {
-            @JavascriptInterface
-            public void set(String cursor) {
-                handler.post(() -> web.showCursor(cursor));
-            }
-        }, "LcodeCursor");
+        web.addJavascriptInterface(new Bridge(), "Lcode");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript(CURSOR_SCRIPT, null);
+                view.evaluateJavascript(script, null);
             }
 
             @Override
@@ -100,6 +115,97 @@ public class MainActivity extends Activity {
                     Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
         }
         handler.post(poll);
+        openSettingsIfAsked(getIntent());
+    }
+
+    private class Bridge {
+        @JavascriptInterface
+        public void cursor(String css) {
+            handler.post(() -> web.showCursor(css));
+        }
+
+        @JavascriptInterface
+        public String paste(String key) {
+            if (!token.equals(key)) return "";
+            ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return "";
+            CharSequence text = clip.getItemAt(0).coerceToText(MainActivity.this);
+            return text == null ? "" : text.toString();
+        }
+
+        @JavascriptInterface
+        public void copy(String key, String text) {
+            if (!token.equals(key)) return;
+            getSystemService(ClipboardManager.class)
+                    .setPrimaryClip(ClipData.newPlainText("Lcode", text));
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openSettingsIfAsked(intent);
+    }
+
+    private void openSettingsIfAsked(Intent intent) {
+        if (!"settings".equals(intent.getAction())) return;
+        intent.setAction(Intent.ACTION_MAIN);
+        showSettings();
+    }
+
+    /** Ctrl+Alt+S membuka pengaturan Lcode. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_S && event.isCtrlPressed()
+                && event.isAltPressed()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                showSettings();
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void showSettings() {
+        String[] items = {"Layar: otomatis (ikuti HP)", "Layar: kunci potrait",
+                "Layar: kunci landscape", "Izin penyimpanan"};
+        int current = getPreferences(MODE_PRIVATE).getInt("orientation", 0);
+        items[current] = "\u2713 " + items[current];
+        new AlertDialog.Builder(this)
+                .setTitle("Pengaturan Lcode")
+                .setItems(items, (dialog, which) -> {
+                    if (which == 3) {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                        return;
+                    }
+                    getPreferences(MODE_PRIVATE).edit().putInt("orientation", which).apply();
+                    applyOrientation();
+                })
+                .show();
+    }
+
+    private void applyOrientation() {
+        int choice = getPreferences(MODE_PRIVATE).getInt("orientation", 0);
+        setRequestedOrientation(choice == 1 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                : choice == 2 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+    }
+
+    /** Izin yang baru diberikan lewat Setelan butuh server dinyalakan ulang. */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (ServerService.ready && !ServerService.mounted
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED) {
+            ServerService.ready = false;
+            loaded = false;
+            web.setVisibility(View.INVISIBLE);
+            status.setVisibility(View.VISIBLE);
+            startForegroundService(
+                    new Intent(this, ServerService.class).setAction("restart"));
+        }
     }
 
     /** Pada layar penuh, ruang untuk keyboard layar harus diberikan sendiri. */
@@ -131,16 +237,6 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         startServer();
     }
-
-    /** Laporkan bentuk kursor elemen di bawah mouse, tanpa perlu diklik. */
-    private static final String CURSOR_SCRIPT =
-            "(function(){if(window.__lc)return;window.__lc=1;var last='';"
-            + "document.addEventListener('mousemove',function(e){var el=e.target;"
-            + "if(!(el instanceof Element))return;"
-            + "var c=getComputedStyle(el).cursor.split(',').pop().trim();"
-            + "if(c==='auto'){c=(el.isContentEditable||/^(INPUT|TEXTAREA)$/.test(el.tagName))"
-            + "?'text':'default';}"
-            + "if(c!==last){last=c;LcodeCursor.set(c);}},true);})()";
 
     static class CursorWebView extends WebView {
         private PointerIcon icon;

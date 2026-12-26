@@ -25,3 +25,8 @@ Versi 0.1, percobaan awal. Masih dalam pengujian di perangkat.
 - Ubuntu Base: https://ubuntu.com
 
 Kode Lcode sendiri berlisensi MIT.
+
+## Tips
+
+- `run file.cpp` untuk menjalankan C, C++, Python, atau JavaScript, termasuk file di `/mnt`.
+- Pengaturan layar: tombol Pengaturan di notifikasi, atau Ctrl+Alt+S.

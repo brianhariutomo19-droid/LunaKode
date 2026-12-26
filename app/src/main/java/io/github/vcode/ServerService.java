@@ -35,10 +35,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import org.json.JSONObject;
+
 /** Memasang Ubuntu dan code-server, lalu menjalankannya di 127.0.0.1. */
 public class ServerService extends Service {
     static volatile String status = "Menyiapkan...";
     static volatile boolean ready;
+    static volatile boolean mounted;
     static volatile String password = "";
     static volatile int port;
 
@@ -60,7 +63,19 @@ public class ServerService extends Service {
             return START_NOT_STICKY;
         }
         startForeground(1, notification());
-        if (worker == null || !worker.isAlive()) {
+        if (intent != null && "restart".equals(intent.getAction()) && worker != null) {
+            Thread old = worker;
+            if (server != null) server.destroy();
+            worker = new Thread(() -> {
+                try {
+                    old.join(10000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                runAll();
+            });
+            worker.start();
+        } else if (worker == null || !worker.isAlive()) {
             worker = new Thread(this::runAll);
             worker.start();
         }
@@ -76,11 +91,15 @@ public class ServerService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, ServerService.class).setAction("stop"),
                 PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent settings = PendingIntent.getActivity(this, 2,
+                new Intent(this, MainActivity.class).setAction("settings"),
+                PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "server")
                 .setSmallIcon(R.drawable.icon)
                 .setContentTitle("Lcode berjalan")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Matikan", stop).build())
+                .addAction(new Notification.Action.Builder(null, "Pengaturan", settings).build())
                 .build();
     }
 
@@ -140,8 +159,9 @@ public class ServerService extends Service {
                 "HOME=/root", "TMPDIR=/tmp", "LANG=C.UTF-8", "TERM=xterm-256color",
                 "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
         // Penyimpanan HP muncul di /mnt kalau izinnya diberikan.
-        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                == PackageManager.PERMISSION_GRANTED) {
+        mounted = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+        if (mounted) {
             new File(rootfs, "mnt").mkdirs();
             a.addAll(a.indexOf("-w"), Arrays.asList(
                     "-b", Environment.getExternalStorageDirectory().getPath() + ":/mnt"));
@@ -252,6 +272,7 @@ public class ServerService extends Service {
         port = freePort(prefs.getInt("port", 0));
         prefs.edit().putInt("port", port).apply();
 
+        installRunner(prefs);
         status = "Menyalakan editor...";
         // Kata sandi mencegah aplikasi lain di HP memakai server ini.
         ProcessBuilder pb = proot(guest("/opt/code-server/bin/code-server",
@@ -268,6 +289,35 @@ public class ServerService extends Service {
             while ((line = r.readLine()) != null) lastLine = line;
         }
         throw new IOException("Server berhenti (kode " + p.waitFor() + ")");
+    }
+
+    /** Perintah "run" dan pengaturan Code Runner agar memakai perintah itu. */
+    private void installRunner(SharedPreferences prefs) throws IOException {
+        File run = new File(rootfs, "usr/local/bin/run");
+        run.getParentFile().mkdirs();
+        try (InputStream in = getAssets().open("run.sh")) {
+            Files.copy(in, run.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        run.setExecutable(true, false);
+
+        if (prefs.getBoolean("runner", false)) return;
+        File file = new File(rootfs, "root/.local/share/code-server/User/settings.json");
+        try {
+            JSONObject settings = file.exists()
+                    ? new JSONObject(new String(Files.readAllBytes(file.toPath()),
+                            StandardCharsets.UTF_8))
+                    : new JSONObject();
+            if (!settings.has("code-runner.executorMap")) {
+                settings.put("code-runner.executorMap", new JSONObject()
+                        .put("c", "run $fullFileName")
+                        .put("cpp", "run $fullFileName"));
+                settings.put("code-runner.runInTerminal", true);
+                write(file, settings.toString(2));
+            }
+            prefs.edit().putBoolean("runner", true).apply();
+        } catch (Exception ignored) {
+            // File berisi komentar: jangan diubah.
+        }
     }
 
     private void waitReady(Process p) {
