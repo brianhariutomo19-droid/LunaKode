@@ -11,6 +11,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,10 +28,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.InputStream;
 import java.net.URLEncoder;
@@ -40,7 +43,7 @@ import java.util.UUID;
 
 public class MainActivity extends Activity implements CodeKeyboard.Listener {
     private CodeKeyboard keyboard;
-    private TextView toggle;
+    private ImageView toggle;
     private boolean hardware;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private CursorWebView web;
@@ -58,6 +61,7 @@ public class MainActivity extends Activity implements CodeKeyboard.Listener {
                 openEditor();
             }
             if (!loaded) status.setText(ServerService.status);
+            else updateLayout();
             handler.postDelayed(this, 500);
         }
     };
@@ -343,63 +347,84 @@ public class MainActivity extends Activity implements CodeKeyboard.Listener {
         keyboard.setVisibility(View.GONE);
         root.addView(keyboard);
 
-        float dp = getResources().getDisplayMetrics().density;
-        toggle = new TextView(this);
-        toggle.setText("\u2328");
-        toggle.setTextSize(18);
-        toggle.setTextColor(0xFFFFFFFF);
-        toggle.setBackgroundColor(0xCC007ACC);
-        toggle.setGravity(Gravity.CENTER);
+        toggle = new ImageView(this);
+        toggle.setImageResource(R.drawable.keyboard);
+        toggle.setBackgroundColor(Color.TRANSPARENT);
         toggle.setFocusable(false);
         toggle.setVisibility(View.GONE);
         toggle.setOnClickListener(v -> {
             if (keyboard.getVisibility() == View.VISIBLE) hideKeyboard();
             else showKeyboard();
         });
-        root.addView(toggle, new FrameLayout.LayoutParams((int) (64 * dp), (int) (26 * dp),
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        root.addView(toggle);
     }
 
-    /** Tempelkan keyboard pas di panel terminal; kalau panel tertutup, di bawah editor. */
     private void showKeyboard() {
-        web.evaluateJavascript("(function(){var p=document.querySelector('.part.panel');"
-                + "if(!p||!p.offsetHeight)return null;var r=p.getBoundingClientRect();"
-                + "return [r.left/innerWidth,r.width/innerWidth,r.bottom/innerHeight,"
-                + "r.height/innerHeight];})()", result -> {
-            int width = web.getWidth();
-            int height = web.getHeight();
-            int left = 0;
-            int w = width;
-            int h = (int) (height * 0.45f);
-            int bottom = height;
-            boolean overPanel = false;
-            try {
-                JSONArray r = new JSONArray(result);
-                // Panel di samping terlalu sempit untuk keyboard.
-                if (r.getDouble(1) > 0.55) {
-                    left = (int) (r.getDouble(0) * width);
-                    w = (int) (r.getDouble(1) * width);
-                    bottom = (int) (r.getDouble(2) * height);
-                    h = Math.max(h, (int) (r.getDouble(3) * height));
-                    overPanel = true;
-                }
-            } catch (JSONException ignored) {
-                // Panel tidak tampil.
-            }
-            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, h);
-            p.leftMargin = left;
-            p.topMargin = Math.max(0, bottom - h);
-            keyboard.setLayoutParams(p);
-            setWebBottom(overPanel ? 0 : h);
-            keyboard.setVisibility(View.VISIBLE);
-            web.requestFocus();
-        });
+        keyboard.setVisibility(View.VISIBLE);
+        updateLayout();
+        web.requestFocus();
     }
 
     private void hideKeyboard() {
         if (keyboard == null) return;
         keyboard.setVisibility(View.GONE);
         setWebBottom(0);
+    }
+
+    /** Ikuti posisi terminal: ikon di samping "bash", keyboard pas menutup isi terminal. */
+    private void updateLayout() {
+        if (!loaded) return;
+        web.evaluateJavascript("window.__lcodeLayout ? __lcodeLayout() : null", result -> {
+            int width = web.getWidth();
+            // Tinggi penuh, termasuk ruang yang sedang dipakai keyboard.
+            int height = ((View) web.getParent()).getHeight();
+            int webHeight = web.getHeight();
+            if (width == 0 || webHeight == 0) return;
+            JSONArray terminal = null;
+            JSONArray actions = null;
+            try {
+                JSONObject layout = new JSONObject(result);
+                terminal = layout.optJSONArray("terminal");
+                actions = layout.optJSONArray("actions");
+            } catch (JSONException ignored) {
+                // Halaman belum siap.
+            }
+
+            int size = (int) (32 * getResources().getDisplayMetrics().density);
+            if (actions != null) {
+                int top = (int) ((actions.optDouble(1) + actions.optDouble(3) / 2) * webHeight);
+                place(toggle, (int) (actions.optDouble(0) * width) - size, top - size / 2,
+                        size, size);
+            } else {
+                // Terminal tertutup: ikon tetap ada di bawah agar keyboard bisa dibuka.
+                place(toggle, (width - size) / 2, height - size, size, size);
+            }
+
+            if (keyboard.getVisibility() != View.VISIBLE) return;
+            if (terminal != null) {
+                setWebBottom(0);
+                place(keyboard, (int) Math.round(terminal.optDouble(0) * width),
+                        (int) Math.round(terminal.optDouble(1) * webHeight),
+                        (int) Math.round(terminal.optDouble(2) * width),
+                        (int) Math.round(terminal.optDouble(3) * webHeight));
+            } else {
+                int h = (int) (height * 0.45f);
+                setWebBottom(h);
+                place(keyboard, 0, height - h, width, h);
+            }
+        });
+    }
+
+    private static void place(View view, int left, int top, int width, int height) {
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) view.getLayoutParams();
+        if (p.leftMargin == left && p.topMargin == top && p.width == width
+                && p.height == height) return;
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        p.leftMargin = left;
+        p.topMargin = top;
+        p.width = width;
+        p.height = height;
+        view.setLayoutParams(p);
     }
 
     private void setWebBottom(int margin) {

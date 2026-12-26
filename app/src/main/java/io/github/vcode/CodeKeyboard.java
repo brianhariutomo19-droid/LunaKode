@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -44,6 +45,7 @@ class CodeKeyboard extends LinearLayout {
     private boolean shift;
     private boolean ctrl;
     private boolean alt;
+    private float textSize = 28;
 
     CodeKeyboard(Context context, Listener listener) {
         super(context);
@@ -52,6 +54,15 @@ class CodeKeyboard extends LinearLayout {
         setBackgroundColor(Color.rgb(24, 24, 24));
         setClickable(true);
         draw();
+    }
+
+    /** Huruf menyesuaikan tinggi terminal. */
+    @Override
+    protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        float max = 14 * getResources().getDisplayMetrics().scaledDensity;
+        textSize = Math.min(max, h / 5f * 0.55f);
+        post(this::draw);
     }
 
     private void draw() {
@@ -71,7 +82,8 @@ class CodeKeyboard extends LinearLayout {
         key.setText(shift && label.length() == 1 ? label.toUpperCase() : label);
         key.setGravity(Gravity.CENTER);
         key.setTextColor(Color.WHITE);
-        key.setTextSize(14);
+        key.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize);
+        key.setIncludeFontPadding(false);
         boolean active = (label.equals("⇧") && shift) || (label.equals("Ctrl") && ctrl)
                 || (label.equals("Alt") && alt);
         GradientDrawable background = new GradientDrawable();
