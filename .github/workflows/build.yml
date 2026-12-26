@@ -24,7 +24,14 @@ jobs:
       - name: Ambil komponen
         run: python3 scripts/fetch_deps.py
       - name: Build
-        run: gradle --no-daemon assembleDebug
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/vcode.keystore"
+            export VCODE_KEYSTORE="$RUNNER_TEMP/vcode.keystore"
+          fi
+          gradle --no-daemon assembleDebug
       - name: Rilis APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk vcode.apk

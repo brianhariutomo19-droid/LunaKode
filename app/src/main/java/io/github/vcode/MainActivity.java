@@ -2,6 +2,7 @@ package io.github.vcode;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -39,7 +40,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         FrameLayout root = new FrameLayout(this);
-        root.setFitsSystemWindows(true);
 
         web = new WebView(this);
         web.setVisibility(View.INVISIBLE);
@@ -67,9 +67,35 @@ public class MainActivity extends Activity {
         root.addView(web);
         root.addView(status);
         setContentView(root);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
 
         startServer();
         handler.post(poll);
+    }
+
+    /** Pada layar penuh, ruang untuk keyboard layar harus diberikan sendiri. */
+    private void avoidKeyboard(View root) {
+        Rect visible = new Rect();
+        root.getWindowVisibleDisplayFrame(visible);
+        int[] position = new int[2];
+        root.getLocationOnScreen(position);
+        int covered = position[1] + root.getHeight() - visible.bottom;
+        int padding = covered > root.getHeight() / 5 ? covered : 0;
+        if (root.getPaddingBottom() != padding) root.setPadding(0, 0, 0, padding);
+    }
+
+    /** Sembunyikan bar status dan navigasi; geser dari tepi untuk memunculkannya. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) return;
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
     private void startServer() {

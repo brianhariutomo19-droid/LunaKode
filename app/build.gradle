@@ -14,6 +14,14 @@ android {
         ndk { abiFilters 'arm64-v8a' }
     }
 
+    signingConfigs {
+        debug {
+            // Kunci tetap, supaya APK baru bisa menimpa yang lama.
+            def key = System.getenv('VCODE_KEYSTORE')
+            if (key && file(key).length() > 0) storeFile file(key)
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
