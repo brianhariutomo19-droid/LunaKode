@@ -168,7 +168,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         String[] items = {"Layar: otomatis (ikuti HP)", "Layar: kunci potrait",
-                "Layar: kunci landscape", "Izin penyimpanan"};
+                "Layar: kunci landscape", "Izin penyimpanan", "Cek kursor"};
         int current = getPreferences(MODE_PRIVATE).getInt("orientation", 0);
         items[current] = "\u2713 " + items[current];
         new AlertDialog.Builder(this)
@@ -177,6 +177,17 @@ public class MainActivity extends Activity {
                     if (which == 3) {
                         startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                 Uri.parse("package:" + getPackageName())));
+                        return;
+                    }
+                    if (which == 4) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Cek kursor")
+                                .setMessage("Gerakan mouse: " + web.hovers
+                                        + "\nDijawab halaman: " + web.answers
+                                        + "\nDiminta Android: " + web.resolves
+                                        + "\nKursor terakhir: " + web.css)
+                                .setPositiveButton("OK", null)
+                                .show();
                         return;
                     }
                     getPreferences(MODE_PRIVATE).edit().putInt("orientation", which).apply();
@@ -240,18 +251,53 @@ public class MainActivity extends Activity {
 
     static class CursorWebView extends WebView {
         private PointerIcon icon;
+        private float hoverX;
+        private float hoverY;
+        private boolean asking;
+        int hovers;
+        int answers;
+        int resolves;
+        String css = "-";
 
         CursorWebView(Context context) {
             super(context);
         }
 
+        /** Baca posisi mouse langsung dari Android, lalu tanyakan elemennya ke halaman. */
+        @Override
+        public boolean dispatchHoverEvent(MotionEvent event) {
+            if (event.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) {
+                hovers++;
+                hoverX = event.getX();
+                hoverY = event.getY();
+                if (!asking) {
+                    asking = true;
+                    postDelayed(this::ask, 40);
+                }
+            }
+            return super.dispatchHoverEvent(event);
+        }
+
+        private void ask() {
+            asking = false;
+            if (getWidth() == 0 || getHeight() == 0) return;
+            evaluateJavascript("window.__lcodeAt ? __lcodeAt(" + hoverX / getWidth() + ","
+                    + hoverY / getHeight() + ") : null", result -> {
+                if (result == null || result.length() < 2 || !result.startsWith("\"")) return;
+                answers++;
+                showCursor(result.substring(1, result.length() - 1));
+            });
+        }
+
         void showCursor(String css) {
+            this.css = css;
             icon = PointerIcon.getSystemIcon(getContext(), type(css));
             setPointerIcon(icon);
         }
 
         @Override
         public PointerIcon onResolvePointerIcon(MotionEvent event, int index) {
+            resolves++;
             return icon != null ? icon : super.onResolvePointerIcon(event, index);
         }
 

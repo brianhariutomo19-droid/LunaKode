@@ -58,6 +58,27 @@
 
   attach(document);
 
+  // Dipanggil aplikasi dengan posisi mouse sebagai pecahan lebar dan tinggi layar.
+  window.__lcodeAt = function (fx, fy) {
+    var px = fx * window.innerWidth;
+    var py = fy * window.innerHeight;
+    var el = document.elementFromPoint(px, py);
+    while (el && el.tagName === 'IFRAME') {
+      var inner = null;
+      var box = el.getBoundingClientRect();
+      try {
+        inner = el.contentDocument.elementFromPoint(px - box.left, py - box.top);
+      } catch (ignored) {
+        // Iframe beda asal.
+      }
+      if (!inner) break;
+      px -= box.left;
+      py -= box.top;
+      el = inner;
+    }
+    return el ? cursorFor(el) : 'default';
+  };
+
   // Clipboard: WebView tidak mengizinkan halaman membaca clipboard, jadi lewat Android.
   var clip = navigator.clipboard;
   if (clip) {
