@@ -4,9 +4,12 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.Manifest;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Environment;
 import android.os.IBinder;
 import android.os.PowerManager;
 
@@ -136,6 +139,13 @@ public class ServerService extends Service {
                 "/usr/bin/env", "-u", "LD_LIBRARY_PATH",
                 "HOME=/root", "TMPDIR=/tmp", "LANG=C.UTF-8", "TERM=xterm-256color",
                 "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"));
+        // Penyimpanan HP muncul di /mnt kalau izinnya diberikan.
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED) {
+            new File(rootfs, "mnt").mkdirs();
+            a.addAll(a.indexOf("-w"), Arrays.asList(
+                    "-b", Environment.getExternalStorageDirectory().getPath() + ":/mnt"));
+        }
         a.addAll(Arrays.asList(command));
         return a;
     }

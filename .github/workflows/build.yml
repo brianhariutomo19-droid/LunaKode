@@ -39,6 +39,6 @@ jobs:
           gradle --no-daemon assembleDebug
       - name: Rilis APK
         run: |
-          VERSI="lcode-v1.${{ github.run_number }}"
+          VERSI="lcode-v2.$(( ${{ github.run_number }} - 6 ))"
           cp app/build/outputs/apk/debug/app-debug.apk "$VERSI.apk"
           gh release create "$VERSI" "$VERSI.apk" --latest --title "$VERSI" --notes "Build percobaan" --target "${{ github.sha }}"
