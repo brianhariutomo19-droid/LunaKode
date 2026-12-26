@@ -23,17 +23,22 @@ jobs:
           gradle-version: 8.10.2
       - name: Ambil komponen
         run: python3 scripts/fetch_deps.py
+      # Kunci tanda tangan dibuat sekali lalu disimpan di cache, tidak masuk repo.
+      - name: Ambil kunci tanda tangan
+        uses: actions/cache@v4
+        with:
+          path: ~/vcode-key
+          key: vcode-signing-v1
       - name: Build
-        env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          if [ -n "$SIGNING_KEY" ]; then
-            echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/vcode.keystore"
-            export VCODE_KEYSTORE="$RUNNER_TEMP/vcode.keystore"
+          export VCODE_KEYSTORE="$HOME/vcode-key/vcode.keystore"
+          if [ ! -f "$VCODE_KEYSTORE" ]; then
+            mkdir -p "$HOME/vcode-key"
+            keytool -genkeypair -keystore "$VCODE_KEYSTORE" -storetype pkcs12 -alias androiddebugkey -storepass android -keypass android -dname CN=Vcode -keyalg RSA -keysize 2048 -validity 10000
           fi
           gradle --no-daemon assembleDebug
       - name: Rilis APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk vcode.apk
-          gh release create "build-${{ github.run_number }}" vcode.apk --prerelease --title "Vcode build ${{ github.run_number }}" --notes "Build percobaan" --target "${{ github.sha }}"
-          
+          VERSI="vcode-v1.${{ github.run_number }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "$VERSI.apk"
+          gh release create "$VERSI" "$VERSI.apk" --latest --title "$VERSI" --notes "Build percobaan" --target "${{ github.sha }}"
