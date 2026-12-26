@@ -11,7 +11,6 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.content.res.Configuration;
-import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,7 +21,6 @@ import android.view.MotionEvent;
 import android.view.PointerIcon;
 import android.view.View;
 import android.view.WindowManager;
-import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -31,13 +29,19 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
 import java.util.UUID;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements CodeKeyboard.Listener {
+    private CodeKeyboard keyboard;
+    private TextView toggle;
+    private boolean hardware;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private CursorWebView web;
     private TextView status;
@@ -102,7 +106,7 @@ public class MainActivity extends Activity {
         root.addView(web);
         root.addView(status);
         setContentView(root);
-        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
+        addKeyboard(root);
 
         useHardwareKeyboard(getResources().getConfiguration());
         // Server baru dinyalakan setelah izin dijawab, agar file HP ikut terpasang.
@@ -214,20 +218,11 @@ public class MainActivity extends Activity {
             loaded = false;
             web.setVisibility(View.INVISIBLE);
             status.setVisibility(View.VISIBLE);
+            hideKeyboard();
+            toggle.setVisibility(View.GONE);
             startForegroundService(
                     new Intent(this, ServerService.class).setAction("restart"));
         }
-    }
-
-    /** Pada layar penuh, ruang untuk keyboard layar harus diberikan sendiri. */
-    private void avoidKeyboard(View root) {
-        Rect visible = new Rect();
-        root.getWindowVisibleDisplayFrame(visible);
-        int[] position = new int[2];
-        root.getLocationOnScreen(position);
-        int covered = position[1] + root.getHeight() - visible.bottom;
-        int padding = covered > root.getHeight() / 5 ? covered : 0;
-        if (root.getPaddingBottom() != padding) root.setPadding(0, 0, 0, padding);
     }
 
     /** Sembunyikan bar status dan navigasi; geser dari tepi untuk memunculkannya. */
@@ -333,20 +328,105 @@ public class MainActivity extends Activity {
         useHardwareKeyboard(config);
     }
 
-    /** Selama keyboard fisik terpasang, jangan panggil keyboard layar beserta barnya. */
+    /** Keyboard HP tidak dipakai; keyboard bawaan disembunyikan saat ada keyboard fisik. */
     private void useHardwareKeyboard(Configuration config) {
-        boolean hardware = config.keyboard == Configuration.KEYBOARD_QWERTY
+        hardware = config.keyboard == Configuration.KEYBOARD_QWERTY
                 && config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES;
-        int flag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
-        InputMethodManager input = getSystemService(InputMethodManager.class);
-        if (hardware) {
-            input.hideSoftInputFromWindow(web.getWindowToken(), 0);
-            getWindow().addFlags(flag);
-        } else {
-            getWindow().clearFlags(flag);
-        }
-        input.restartInput(web);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+        if (hardware) hideKeyboard();
+        if (toggle != null) toggle.setVisibility(loaded && !hardware ? View.VISIBLE : View.GONE);
         web.requestFocus();
+    }
+
+    private void addKeyboard(FrameLayout root) {
+        keyboard = new CodeKeyboard(this, this);
+        keyboard.setVisibility(View.GONE);
+        root.addView(keyboard);
+
+        float dp = getResources().getDisplayMetrics().density;
+        toggle = new TextView(this);
+        toggle.setText("\u2328");
+        toggle.setTextSize(18);
+        toggle.setTextColor(0xFFFFFFFF);
+        toggle.setBackgroundColor(0xCC007ACC);
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setFocusable(false);
+        toggle.setVisibility(View.GONE);
+        toggle.setOnClickListener(v -> {
+            if (keyboard.getVisibility() == View.VISIBLE) hideKeyboard();
+            else showKeyboard();
+        });
+        root.addView(toggle, new FrameLayout.LayoutParams((int) (64 * dp), (int) (26 * dp),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+    }
+
+    /** Tempelkan keyboard pas di panel terminal; kalau panel tertutup, di bawah editor. */
+    private void showKeyboard() {
+        web.evaluateJavascript("(function(){var p=document.querySelector('.part.panel');"
+                + "if(!p||!p.offsetHeight)return null;var r=p.getBoundingClientRect();"
+                + "return [r.left/innerWidth,r.width/innerWidth,r.bottom/innerHeight,"
+                + "r.height/innerHeight];})()", result -> {
+            int width = web.getWidth();
+            int height = web.getHeight();
+            int left = 0;
+            int w = width;
+            int h = (int) (height * 0.45f);
+            int bottom = height;
+            boolean overPanel = false;
+            try {
+                JSONArray r = new JSONArray(result);
+                // Panel di samping terlalu sempit untuk keyboard.
+                if (r.getDouble(1) > 0.55) {
+                    left = (int) (r.getDouble(0) * width);
+                    w = (int) (r.getDouble(1) * width);
+                    bottom = (int) (r.getDouble(2) * height);
+                    h = Math.max(h, (int) (r.getDouble(3) * height));
+                    overPanel = true;
+                }
+            } catch (JSONException ignored) {
+                // Panel tidak tampil.
+            }
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, h);
+            p.leftMargin = left;
+            p.topMargin = Math.max(0, bottom - h);
+            keyboard.setLayoutParams(p);
+            setWebBottom(overPanel ? 0 : h);
+            keyboard.setVisibility(View.VISIBLE);
+            web.requestFocus();
+        });
+    }
+
+    private void hideKeyboard() {
+        if (keyboard == null) return;
+        keyboard.setVisibility(View.GONE);
+        setWebBottom(0);
+    }
+
+    private void setWebBottom(int margin) {
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) web.getLayoutParams();
+        if (p.bottomMargin == margin) return;
+        p.bottomMargin = margin;
+        web.setLayoutParams(p);
+    }
+
+    @Override
+    public void key(KeyEvent event) {
+        web.dispatchKeyEvent(event);
+    }
+
+    /** Tutup keyboard, lalu jalankan file yang terbuka lewat pintasan Ctrl+Alt+R. */
+    @Override
+    public void run() {
+        hideKeyboard();
+        web.requestFocus();
+        CodeKeyboard.sendKey(this, KeyEvent.KEYCODE_R,
+                KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON
+                        | KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON);
+    }
+
+    @Override
+    public void close() {
+        hideKeyboard();
     }
 
     private void startServer() {
@@ -360,6 +440,7 @@ public class MainActivity extends Activity {
                     body.getBytes(StandardCharsets.UTF_8));
             web.setVisibility(View.VISIBLE);
             status.setVisibility(View.GONE);
+            toggle.setVisibility(hardware ? View.GONE : View.VISIBLE);
         } catch (Exception e) {
             status.setText(e.toString());
         }
