@@ -1,0 +1,32 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Buka zip
+        run: if [ -f vcode.zip ]; then unzip -o vcode.zip; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - name: Ambil komponen
+        run: python3 scripts/fetch_deps.py
+      - name: Build
+        run: gradle --no-daemon assembleDebug
+      - name: Rilis APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk vcode.apk
+          gh release create "build-${{ github.run_number }}" vcode.apk --prerelease --title "Vcode build ${{ github.run_number }}" --notes "Build percobaan" --target "${{ github.sha }}"
+          
