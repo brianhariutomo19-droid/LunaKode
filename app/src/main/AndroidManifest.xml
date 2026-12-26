@@ -8,7 +8,7 @@
 
     <application
         android:label="Lcode"
-        android:icon="@drawable/icon"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:extractNativeLibs="true"
